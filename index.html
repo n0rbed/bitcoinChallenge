@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ChainLens Visualizer</title>
+    <style>
+        :root { --bg: #f8f9fa; --surface: #ffffff; --primary: #f7931a; --secondary: #4dabf7; --text: #333; --border: #e0e0e0; }
+        body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 2rem; }
+        
+        /* Layout */
+        .page-wrapper { display: flex; gap: 2rem; max-width: 1200px; margin: 0 auto; align-items: flex-start; }
+        .main-column { flex: 3; min-width: 0; }
+        .sidebar-column { flex: 1; min-width: 280px; position: sticky; top: 2rem; }
+
+        .card { background: var(--surface); padding: 2rem; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 2rem; }
+        h1, h2, h3 { margin-top: 0; }
+        
+        /* Tabs */
+        .tabs { display: flex; gap: 1rem; margin-bottom: 1rem; border-bottom: 2px solid var(--border); }
+        .tab { padding: 0.5rem 1rem; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; font-weight: bold; }
+        .tab.active { border-bottom-color: var(--primary); color: var(--primary); }
+        
+        textarea, input[type="text"] { width: 100%; box-sizing: border-box; padding: 0.75rem; margin-top: 0.5rem; border: 1px solid var(--border); border-radius: 6px; font-family: monospace; }
+        button { background: var(--primary); color: white; border: none; padding: 0.75rem 1.5rem; border-radius: 6px; cursor: pointer; font-weight: bold; margin-top: 1rem; transition: opacity 0.2s; }
+        button:hover { opacity: 0.9; }
+        .btn-secondary { background: #6c757d; }
+        
+        /* File Input Styling */
+        .file-label { display: block; margin-top: 1rem; padding: 0.75rem; background: #f1f3f5; border: 1px dashed var(--border); border-radius: 6px; }
+        .file-label input { margin-top: 0.5rem; display: block; }
+
+        /* Graphs */
+        .tx-graph { display: flex; align-items: stretch; justify-content: space-between; gap: 1rem; margin-top: 2rem; }
+        .column { flex: 1; display: flex; flex-direction: column; gap: 0.5rem; }
+        .node { background: #f1f3f5; padding: 1rem; border-radius: 8px; border: 1px solid var(--border); position: relative; }
+        .node-fee { background: #ffe3e3; border-color: #ffc9c9; }
+        
+        /* Block Specific Graph */
+        .block-chain-vis { display: flex; flex-direction: column; gap: 1rem; margin-top: 1rem; align-items: center; }
+        .block-link { width: 4px; height: 30px; background: var(--border); }
+        .block-node { background: #e7f5ff; border: 2px solid var(--secondary); padding: 1.5rem; border-radius: 12px; width: 100%; max-width: 600px; text-align: left; box-shadow: 0 4px 15px rgba(77, 171, 247, 0.15); }
+        .block-prev { background: #f8f9fa; border: 2px dashed var(--border); color: #868e96; }
+        
+        /* Transaction Drill-down List */
+        .tx-list-container { margin-top: 2rem; padding-top: 2rem; border-top: 2px dashed var(--border); }
+        .tx-scroll-area { max-height: 400px; overflow-y: auto; padding-right: 10px; margin-top: 1rem; }
+        .tx-item { background: #fff; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.75rem; padding: 1rem; box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
+        .tx-item summary { font-family: monospace; font-weight: bold; cursor: pointer; outline: none; font-size: 0.95rem; }
+        .tx-item summary:hover { color: var(--primary); }
+        .tx-details { margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--border); font-size: 0.95rem; }
+
+        .tag { display: inline-block; background: #e9ecef; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; margin-top: 0.5rem; font-family: monospace; }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
+        
+        /* Story & Glossary */
+        .story { font-size: 1.1rem; line-height: 1.6; background: #e7f5ff; padding: 1.5rem; border-left: 4px solid var(--secondary); border-radius: 4px; }
+        .story.tx-mode { border-left-color: var(--primary); background: #fff4e6; }
+        .glossary-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        .glossary-table th, .glossary-table td { text-align: left; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+        .glossary-table th { color: var(--primary); }
+        
+        .hidden { display: none !important; }
+        #technical-details pre { background: #2b2b2b; color: #a9b7c6; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.9rem;}
+
+        .risk-alert { color: #d32f2f; font-weight: bold; background: #ffebee; padding: 0.5rem; border-radius: 4px; display: inline-block; margin-top: 0.5rem;}
+        @keyframes pulse { 0% { transform: scale(1); opacity: 0.8; } 50% { transform: scale(1.2); opacity: 1; color: var(--primary); } 100% { transform: scale(1); opacity: 0.8; } }
+        .arrow-pulse { animation: pulse 2s infinite; font-size: 3rem; display: flex; align-items: center; justify-content: center; flex: 0.2; }
+    </style>
+</head>
+<body>
+
+<div class="page-wrapper">
+    <div class="main-column">
+        <h1>🔍 ChainLens Visualizer</h1>
+        
+        <div class="tabs">
+            <div id="tab-single" class="tab active" onclick="switchTab('single')">Single Transaction</div>
+            <div id="tab-block" class="tab" onclick="switchTab('block')">Block Analysis</div>
+        </div>
+
+        <div id="single-tab" class="card">
+            <h2>Load Transaction Fixture</h2>
+            <p>Paste the JSON contents of a fixture (raw_tx + prevouts):</p>
+            <textarea id="tx-json" rows="8" placeholder='{ "network": "mainnet", "raw_tx": "...", "prevouts": [...] }'></textarea>
+            <button onclick="analyzeTx()">Analyze Transaction</button>
+        </div>
+
+        <div id="block-tab" class="card hidden">
+            <h2>Upload Block Files</h2>
+            <p>Select the block files from your computer to analyze:</p>
+            
+            <label class="file-label">
+                <strong>blk*.dat File (Required):</strong>
+                <input type="file" id="blk-file" accept=".dat">
+            </label>
+            
+            <label class="file-label">
+                <strong>rev*.dat File (Required):</strong>
+                <input type="file" id="rev-file" accept=".dat">
+            </label>
+            
+            <label class="file-label">
+                <strong>xor.dat File (Optional):</strong>
+                <input type="file" id="xor-file" accept=".dat">
+            </label>
+            
+            <button onclick="analyzeBlocks()">Upload & Analyze Blocks</button>
+
+            <div style="margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border); text-align: center;">
+                <p style="font-size: 0.9rem; color: #666; margin-bottom: 0.5rem;">Don't have your own block files handy?</p>
+                <button class="btn-secondary" onclick="analyzeExampleBlocks()" style="margin-top: 0;">
+                    Load Example Block (blk04330.dat)
+                </button>
+            </div>
+        </div>
+
+        <div id="results" class="card hidden">
+            <button id="btn-back-to-block" class="btn-secondary hidden" style="margin-top: 0; margin-bottom: 1.5rem;" onclick="returnToBlockView()">
+                ⬅ Back to Block Analysis
+            </button>
+
+            <h2 id="story-header" style="margin-top:0;">The Story</h2>
+            <div id="story-text"></div>
+
+            <div id="dynamic-visuals"></div>
+            
+            <div id="tx-container"></div>
+
+            <button onclick="document.getElementById('technical-details').classList.toggle('hidden')" class="btn-secondary" style="margin-top: 2rem;">Toggle Technical Details (JSON)</button>
+            <div id="technical-details" class="hidden">
+                <pre id="raw-json"></pre>
+            </div>
+        </div>
+    </div>
+
+    <div class="sidebar-column">
+        <div class="card">
+            <h3 style="margin-bottom: 0.5rem;">📖 Jargon Cheat Sheet</h3>
+            <p style="font-size: 0.85rem; color: #666; margin-top: 0;">Bitcoin has its own vocabulary.</p>
+            <table class="glossary-table" id="glossary">
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    const TX_GLOSSARY = `
+        <tr><th>TXID</th><td>The "receipt number" to track this specific transaction.</td></tr>
+        <tr><th>Input</th><td>The "old cash bills" the sender is handing over.</td></tr>
+        <tr><th>Output</th><td>The "new cash bills" being created and handed to the receiver.</td></tr>
+        <tr><th>Sats</th><td>The "pennies" of Bitcoin. 100M sats = 1 Bitcoin.</td></tr>
+        <tr><th>Miner Fee</th><td>The tip left for the network to process the payment.</td></tr>
+        <tr><th>SegWit</th><td>A network upgrade that compresses transaction data, saving the sender money on fees.</td></tr>
+        <tr><th>RBF</th><td>"Replace-By-Fee". Allows the sender to "cancel" or speed up a transaction by sending a new version with a higher tip.</td></tr>
+    `;
+
+    const BLOCK_GLOSSARY = `
+        <tr><th>Block Hash</th><td>The unique fingerprint of this entire block.</td></tr>
+        <tr><th>Height</th><td>The block number. How many blocks came before it.</td></tr>
+        <tr><th>Coinbase</th><td>The very first transaction in a block. It creates brand new Bitcoin out of thin air as a reward for the miner.</td></tr>
+        <tr><th>Merkle Root</th><td>A mathematical summary of every single transaction inside this block, squished into one hash.</td></tr>
+        <tr><th>Nonce</th><td>The random lottery number the miner had to guess to win the right to create this block.</td></tr>
+    `;
+
+    // Global state to store block data for fast back-and-forth navigation
+    let currentBlockData = null;
+
+    function switchTab(tab, isProgrammatic = false) {
+        document.getElementById('single-tab').classList.toggle('hidden', tab !== 'single');
+        document.getElementById('block-tab').classList.toggle('hidden', tab !== 'block');
+        
+        document.getElementById('tab-single').classList.toggle('active', tab === 'single');
+        document.getElementById('tab-block').classList.toggle('active', tab === 'block');
+        
+        document.getElementById('glossary').innerHTML = tab === 'single' ? TX_GLOSSARY : BLOCK_GLOSSARY;
+        
+        // Hide results if the user manually clicks the tabs to start fresh
+        if (!isProgrammatic) {
+            document.getElementById('results').classList.add('hidden');
+            document.getElementById('btn-back-to-block').classList.add('hidden');
+        }
+    }
+    
+    document.getElementById('glossary').innerHTML = TX_GLOSSARY;
+
+    function renderError(data) {
+        document.getElementById('results').classList.remove('hidden');
+        document.getElementById('story-text').className = "story";
+        document.getElementById('story-text').innerHTML = `<span style="color: red;"><b>Error:</b> ${data.error}<br><br><pre>${data.details}</pre></span>`;
+        document.getElementById('dynamic-visuals').innerHTML = '';
+        document.getElementById('tx-container').innerHTML = '';
+        document.getElementById('raw-json').textContent = '';
+    }
+
+    async function analyzeTx() {
+        const jsonStr = document.getElementById('tx-json').value;
+        if (!jsonStr.trim()) { alert("Please paste a JSON fixture first."); return; }
+        
+        document.getElementById('results').classList.remove('hidden');
+        document.getElementById('btn-back-to-block').classList.add('hidden');
+        document.getElementById('story-text').className = "story tx-mode";
+        document.getElementById('story-text').innerHTML = "<i>Parsing transaction...</i>";
+        document.getElementById('dynamic-visuals').innerHTML = '';
+        document.getElementById('tx-container').innerHTML = '';
+
+        try {
+            const res = await fetch('/api/parse_tx', { method: 'POST', body: jsonStr });
+            const data = await res.json();
+            if (!res.ok) return renderError(data);
+            renderTxResults(data);
+        } catch (err) { alert("Network error: " + err); }
+    }
+
+    // Handles the actual file upload logic
+    async function analyzeBlocks() {
+        const blkFile = document.getElementById('blk-file').files[0];
+        const revFile = document.getElementById('rev-file').files[0];
+        const xorFile = document.getElementById('xor-file').files[0];
+
+        if (!blkFile || !revFile) {
+            alert("⚠️ Please upload at least the blk*.dat and rev*.dat files.");
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('blk', blkFile);
+        formData.append('rev', revFile);
+        if (xorFile) formData.append('xor', xorFile);
+        
+        document.getElementById('results').classList.remove('hidden');
+        document.getElementById('btn-back-to-block').classList.add('hidden');
+        document.getElementById('story-text').className = "story";
+        document.getElementById('story-text').innerHTML = "<b>Uploading and parsing block... this might take a minute depending on file size ⏳</b>";
+        document.getElementById('dynamic-visuals').innerHTML = '';
+        document.getElementById('tx-container').innerHTML = '';
+        document.getElementById('raw-json').textContent = '';
+
+        try {
+            const res = await fetch('/api/analyze', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (!res.ok) return renderError(data);
+
+            if (data.blocks && data.blocks.length > 0) {
+                currentBlockData = data.blocks[0]; 
+                renderBlockResults(currentBlockData); 
+            } else {
+                renderError({error: "No blocks found", details: "The parser succeeded but returned an empty array."});
+            }
+        } catch (err) { alert("Network error: " + err); }
+    }
+
+    // NEW: Handles the pre-loaded server-side fixture analysis
+    async function analyzeExampleBlocks() {
+        document.getElementById('results').classList.remove('hidden');
+        document.getElementById('btn-back-to-block').classList.add('hidden');
+        document.getElementById('story-text').className = "story";
+        document.getElementById('story-text').innerHTML = "<b>Fetching example blocks and analyzing... ⏳</b>";
+        document.getElementById('dynamic-visuals').innerHTML = '';
+        document.getElementById('tx-container').innerHTML = '';
+        document.getElementById('raw-json').textContent = '';
+
+        try {
+            const [blkRes, revRes, xorRes] = await Promise.all([
+                fetch('./fixtures/blocks/blk04330.dat'),
+                fetch('./fixtures/blocks/rev04330.dat'),
+                fetch('./fixtures/blocks/xor.dat').catch(() => null) 
+            ]);
+
+            if (!blkRes.ok || !revRes.ok) {
+                throw new Error("Could not find the fixture files at ./fixtures/blocks/");
+            }
+
+            const blkBlob = await blkRes.blob();
+            const revBlob = await revRes.blob();
+            
+            const formData = new FormData();
+            formData.append('blk', blkBlob, 'blk04330.dat');
+            formData.append('rev', revBlob, 'rev04330.dat');
+            
+            if (xorRes && xorRes.ok) {
+                const xorBlob = await xorRes.blob();
+                formData.append('xor', xorBlob, 'xor.dat');
+            }
+
+            const res = await fetch('/api/analyze', { 
+                method: 'POST', 
+                body: formData 
+            });
+            const data = await res.json();
+            if (!res.ok) return renderError(data);
+
+            if (data.blocks && data.blocks.length > 0) {
+                currentBlockData = data.blocks[0]; 
+                renderBlockResults(currentBlockData); 
+            } else {
+                renderError({error: "No blocks found", details: "The parser succeeded but returned an empty array."});
+            }
+        } catch (err) { alert("Network error: " + err); }
+    }
+
+    function loadTxFromBlock(index) {
+        if (!currentBlockData) return;
+        const transactions = currentBlockData.txdata || currentBlockData.transactions || currentBlockData.tx || [];
+        const tx = transactions[index];
+        if (!tx) return;
+
+        document.getElementById('tx-json').value = JSON.stringify(tx, null, 2);
+        
+        switchTab('single', true);
+        document.getElementById('results').classList.remove('hidden');
+        document.getElementById('btn-back-to-block').classList.remove('hidden');
+        
+        renderTxResults(tx);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function returnToBlockView() {
+        if (!currentBlockData) return;
+        
+        switchTab('block', true);
+        document.getElementById('results').classList.remove('hidden');
+        document.getElementById('btn-back-to-block').classList.add('hidden');
+        
+        renderBlockResults(currentBlockData);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        
+        const txList = document.getElementById('block-tx-list');
+        if (txList) txList.classList.remove('hidden');
+    }
+
+    function renderTxResults(data) {
+        document.getElementById('raw-json').textContent = JSON.stringify(data, null, 2);
+        document.getElementById('tx-container').innerHTML = ''; 
+
+        const inputs = data.vin || data.inputs || [];
+        const outputs = data.vout || data.outputs || [];
+        const fee = data.fee_sats || data.fee || 0;
+        const txid = data.txid || "unknown";
+        
+        const totalIn = inputs.reduce((sum, i) => sum + (i.prevout?.value_sats || i.prevout?.value || 0), 0);
+        const totalOut = outputs.reduce((sum, o) => sum + (o.value_sats || o.value || 0), 0);
+        const warnings = data.warnings || [];
+        const hasRBF = warnings.some(w => w.code === 'RBF_SIGNALING') || data.rbf_signaling;
+
+        const storyText = document.getElementById('story-text');
+        storyText.className = "story tx-mode";
+        
+        let storyHtml = `
+            <strong>The Cash Analogy:</strong><br>
+            Think of this transaction (Receipt ID: <code>${txid.substring(0,8)}...</code>) like paying for coffee with cash.<br><br>
+            The sender took <b>${inputs.length} older bill(s)</b> (Inputs) worth <b>${totalIn.toLocaleString()} sats</b> and handed them to the network. 
+            The network "melted them down" to create <b>${outputs.length} new bill(s)</b> (Outputs) worth <b>${totalOut.toLocaleString()} sats</b>.<br><br>
+            The remaining <b>${fee.toLocaleString()} sats</b> was left as a tip (Miner Fee) for the network accountant.
+            ${data.segwit_savings ? `<br><br>💡 <i>Smart move: The sender used a feature called <b>SegWit</b>, which compresses the data. This saved them <b>${data.segwit_savings.savings_pct || 0}%</b> on their shipping costs!</i>` : ''}
+        `;
+
+        if (hasRBF) {
+            storyHtml += `<div class="risk-alert">⚠️ Heads up: The sender left the "Replace-By-Fee" door open. They could technically broadcast a new version of this payment with a higher tip to redirect the money before it is finalized.</div>`;
+        }
+        storyText.innerHTML = storyHtml;
+
+        let inputsHtml = inputs.map((inp, idx) => {
+            const val = inp.prevout?.value_sats || inp.prevout?.value || 0;
+            const type = inp.script_type || inp.prevout?.scriptpubkey_type || 'Unknown';
+            const addr = inp.address ? `${inp.address.substring(0,8)}...` : 'Unknown Addr';
+            return `
+                <div class="node">
+                    <strong>Input #${idx}</strong><br>
+                    <span style="font-size: 1.2rem; font-weight: bold;">${val.toLocaleString()} sats</span><br>
+                    <span style="color: #666; font-size: 0.9rem;">From: ${addr}</span><br>
+                    <span class="tag">${type.toUpperCase()}</span>
+                </div>`;
+        }).join('');
+
+        let outputsHtml = outputs.map((out, idx) => {
+            const val = out.value_sats || out.value || 0;
+            const type = out.script_type || out.scriptpubkey_type || 'Unknown';
+            const addr = out.address ? `${out.address.substring(0,8)}...` : 'Unknown Addr';
+            return `
+                <div class="node">
+                    <strong>Output #${idx}</strong><br>
+                    <span style="font-size: 1.2rem; font-weight: bold;">${val.toLocaleString()} sats</span><br>
+                    <span style="color: #666; font-size: 0.9rem;">To: ${addr}</span><br>
+                    <span class="tag">${type.toUpperCase()}</span>
+                </div>`;
+        }).join('');
+
+        let visualsHtml = `
+            <h3 style="margin-top: 2rem;">Value Flow Diagram</h3>
+            <div class="tx-graph">
+                <div class="column">
+                    <h3>Old Bills (Inputs)</h3>
+                    ${inputsHtml}
+                </div>
+                <div class="column arrow-pulse">➔</div>
+                <div class="column">
+                    <h3>New Bills (Outputs)</h3>
+                    ${outputsHtml}
+                    <div class="node node-fee">
+                        <strong>The Tip (Miner Fee) ⛏️</strong><br>
+                        <span style="font-size: 1.2rem; font-weight: bold; color: #d32f2f;">${fee.toLocaleString()} sats</span>
+                    </div>
+                </div>
+            </div>`;
+        
+        document.getElementById('dynamic-visuals').innerHTML = visualsHtml;
+    }
+
+    function renderBlockResults(block) {
+        document.getElementById('raw-json').textContent = JSON.stringify(block, null, 2);
+        
+        const hdr = block.block_header || {};
+        const stats = block.block_stats || {total_weight: 0, total_fees_sats: 0, avg_fee_rate_sat_vb: 0};
+        const cb = block.coinbase || {bip34_height: 'Unknown', total_output_sats: 0};
+        const dateStr = hdr.timestamp ? new Date(hdr.timestamp * 1000).toLocaleString() : 'Unknown Date';
+
+        const storyText = document.getElementById('story-text');
+        storyText.className = "story"; 
+        storyText.innerHTML = `
+            <strong>The Ledger Page Analogy:</strong><br>
+            Think of this Block as a single, heavily-audited page in the global accounting ledger.<br><br>
+            On <b>${dateStr}</b>, an accountant (which represents a miner in bitcoin) successfully packed <b>${(block.tx_count || 0).toLocaleString()} pending transactions</b> into this page - which again, is a Block in the Blockchain (global ccounting ledger). The page number in the global ledger represents the height of our block, which for this case is: <b>${cb.bip34_height}</b>. 
+            The page also has a strict limit on how much ink and space can be used (which represents the total weight of our block: <b>${stats.total_weight.toLocaleString()}</b> units).<br><br>
+            For their hard work auditing and securing these transactions, the accountants get an end-of-month bonus! This is equivalent to bitcoin miners being allowed to create a special "Coinbase" transaction, 
+            rewarding themselves with newly minted Bitcoin, plus <b>${stats.total_fees_sats.toLocaleString()} sats</b> in tips collected from the senders!
+        `;
+
+        let visualsHtml = `
+            <h3 style="margin-top: 2rem;">Block Anatomy Diagram</h3>
+            <p style="color: #666; margin-top: -10px;">Visualizing how this block links into the global chain.</p>
+            
+            <div class="block-chain-vis">
+                <div class="block-node block-prev">
+                    <strong>⛓️ Previous Block</strong><br>
+                    <code style="font-size: 0.8rem;">Hash: ${hdr.prev_block_hash || 'Unknown'}</code>
+                </div>
+                
+                <div class="block-link"></div>
+
+                <div class="block-node">
+                    <h3 style="margin: 0 0 10px 0;">📦 Block #${cb.bip34_height} (This Block)</h3>
+                    <code style="font-size: 0.8rem; word-break: break-all; color: var(--primary);">Hash: ${hdr.block_hash || 'Unknown'}</code>
+                    
+                    <div class="stat-grid">
+                        <div class="node">
+                            <strong>Miner Nonce</strong><br>
+                            <span class="tag">${hdr.nonce || 0}</span>
+                        </div>
+                        <div class="node">
+                            <strong>Merkle Root Summary</strong><br>
+                            <span class="tag tooltip" title="${hdr.merkle_root}">${(hdr.merkle_root || "Unknown").substring(0, 15)}... ✅</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="block-node" style="background: #fff; border-color: var(--border);">
+                    <h4 style="margin: 0 0 10px 0;">📜 Payload (${block.tx_count || 0} Transactions)</h4>
+                    
+                    <div class="node" style="background: #e6fcf5; border-color: #63e6be;">
+                        <strong>1. Coinbase Transaction (Miner Reward)</strong><br>
+                        <span>Mined: <b>${cb.total_output_sats.toLocaleString()} sats</b></span>
+                    </div>
+                    
+                    <div style="text-align: center; margin: 10px 0; color: #adb5bd;">⋮<br><i>${(block.tx_count || 1) - 1} User Transactions</i><br>⋮</div>
+                    
+                    <div class="node node-fee">
+                        <strong>Total Senders' Fees Collected</strong><br>
+                        <span><b>${stats.total_fees_sats.toLocaleString()} sats</b></span><br>
+                        <span style="font-size: 0.8rem; color: #666;">Avg fee rate: ${stats.avg_fee_rate_sat_vb} sats/vB</span>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.getElementById('dynamic-visuals').innerHTML = visualsHtml;
+
+        // Render Expandable Transaction List
+        const transactions = block.txdata || block.transactions || block.tx || [];
+        if (transactions.length > 0) {
+            let txListHtml = `
+            <div class="tx-list-container">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h3 style="margin:0;">📜 Deep Dive: Block Transactions (${transactions.length})</h3>
+                    <button class="btn-secondary" onclick="document.getElementById('block-tx-list').classList.toggle('hidden')" style="margin-top:0;">
+                        Toggle Transactions ↕
+                    </button>
+                </div>
+                
+                <div id="block-tx-list" class="tx-scroll-area hidden">
+                    ${transactions.map((tx, i) => {
+                        const tFee = tx.fee_sats ?? tx.fee ?? 0;
+                        const vbytes = tx.vbytes || Math.ceil((tx.weight||0)/4);
+                        const txidShort = tx.txid ? tx.txid.substring(0,24)+'...' : 'Unknown TXID';
+                        
+                        return `
+                        <details class="tx-item">
+                            <summary>TX #${i} : ${txidShort} | Fee: ${tFee.toLocaleString()} sats</summary>
+                            <div class="tx-details">
+                                <strong>Inputs:</strong> ${tx.vin?.length || 0} | 
+                                <strong>Outputs:</strong> ${tx.vout?.length || 0} | 
+                                <strong>Size:</strong> ${vbytes} vB<br>
+                                
+                                <button style="padding: 0.5rem 1rem; font-size: 0.85rem; margin-top: 12px; cursor: pointer;" 
+                                    onclick='loadTxFromBlock(${i})'>
+                                    📖 View Story for this Transaction ➔
+                                </button>
+                            </div>
+                        </details>`;
+                    }).join('')}
+                </div>
+            </div>`;
+            document.getElementById('tx-container').innerHTML = txListHtml;
+        }
+    }
+</script>
+
+</body>
+</html>
